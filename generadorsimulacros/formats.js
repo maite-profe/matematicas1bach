@@ -96,7 +96,7 @@ selected=Object.fromEntries(sections.map(section=>[section.id,true]));
 // Un historial por pestaña, compartido entre formatos y conservado al recargar.
 const historyStorageKey='bach-question-history-v3';
 let sessionHistory={used:[],coverage:{}};
-try{const saved=JSON.parse(sessionStorage.getItem(historyStorageKey)||'null');if(saved&&Array.isArray(saved.used))sessionHistory={used:saved.used,coverage:saved.coverage||{}};}catch(e){}
+try{const saved=JSON.parse(sessionStorage.getItem(historyStorageKey)||'null');if(saved&&Array.isArray(saved.used))sessionHistory={used:saved.used,coverage:saved.coverage||{},assessmentKinds:saved.assessmentKinds||{}};}catch(e){}
 const usedQuestions=new Set(sessionHistory.used);
 function questionKey(q){return (q.q+'|'+(q.latex||'')).normalize('NFKC').replace(/\s+/g,'').replace(/&(?:amp|lt|gt);/g,s=>({'&amp;':'&','&lt;':'<','&gt;':'>'})[s]);}
 function unseenQuestions(type){return (banks[type]||[]).filter(q=>!usedQuestions.has(q.id)&&!usedQuestions.has(questionKey(q)));}
@@ -393,6 +393,7 @@ function displayPaper(paper){
   b.questions.forEach((q,j)=>{h+=`<li>${q.q} <span class="item-points">(${(b.questionScores?b.questionScores[j]:(Math.floor(b.score*100/b.questions.length)+(j<Math.round(b.score*100)%b.questions.length?1:0))/100).toFixed(2).replace('.',',')} p.)</span></li>`;sol+=`<article class="solution-box"><h3>${i+1}.${letters(j)} · ${topicInfo[q.type][0]}</h3>${q.steps.map(D).join('')}<div class="result">${D(q.result)}</div>${regionSolution(q)}${sourceCaption(q)}${q.sourceNote?'<p class="source-caption">'+esc(q.sourceNote)+'</p>':''}</article>`;});
   h+='</ol></section>';
  });
+ if(qs.some(q=>String(q.source?.license||'').startsWith('CC BY-NC')))h+='<p class="source-caption licensed-credit">Ejercicios adaptados de Alfonso González · IES Fernando de Mena · 55 ejercicios de vectores y 101 ejercicios de rectas (Matemáticas I), disponibles en Intergranada · CC BY-NC.</p>';
  document.getElementById('exam').innerHTML=h;
  document.getElementById('solution-body').innerHTML=sol;
  document.getElementById('solutions').hidden=true;
@@ -439,8 +440,8 @@ function drawFormat(){
  const fm=document.getElementById('follow-model');if(fm){fm.value=followModel;fm.onchange=()=>{savedLegacy.selected={...selected};followModel=fm.value;drawFormat();};}
  const cu=document.getElementById('class-unit');if(cu){cu.value=classUnit;cu.onchange=()=>{classUnit=cu.value;drawFormat();};}
  document.querySelector('.config .section-head h2').textContent='Contenidos del simulacro';
- document.querySelector('.config .section-head p').textContent='Marca los contenidos que pueden entrar. Cada formato conserva su estructura; el examen de primera evaluación agrupa los ejercicios por temas.';
- document.querySelector('.planning-note').innerHTML=isFirstAssessment()?'Cada simulacro conserva una <b>combinación y reparto de puntos similares a los exámenes</b>, con pequeñas variaciones entre los contenidos marcados. Completo: <b>75 minutos y 10 puntos</b>. Los ejercicios se ordenan por temas y no se repiten durante la sesión. Al quitar contenidos se reduce el tiempo. '+(activeFormat==='exam1'?'Para preparar la recuperación, marca Ángulos y distancias; se usará una estructura similar a las recuperaciones.':'La recuperación incluye ángulos y distancias.'):activeFormat==='class50'?'Cada modelo combina parte de los contenidos marcados y reserva tiempo para revisar. Las preguntas se eligen <b>al azar y sin repetición mientras siga abierta esta pestaña</b>. Al agotar un banco se avisa.':activeFormat==='follow1'&&followModel==='original'?'Se conserva la selección y la estructura del generador actual.':'Cada nuevo simulacro elige una combinación del estilo de los exámenes de referencia. La puntuación se ajusta a los apartados incluidos hasta sumar <b>10 puntos</b>.';
+ document.querySelector('.config .section-head p').textContent='Marca los contenidos que pueden entrar. Cada formato conserva su estructura; el examen de primera evaluación agrupa los ejercicios por temas y alterna los contenidos seleccionados entre simulacros.';
+ document.querySelector('.planning-note').innerHTML=isFirstAssessment()?'Cada simulacro conserva una <b>combinación y reparto de puntos similares a los exámenes</b>, alternando todos los tipos de los contenidos marcados, también los menos frecuentes en los exámenes. No aparecen todos a la vez: cada nuevo simulacro ofrece una selección distinta. Completo: <b>75 minutos y 10 puntos</b>. Los ejercicios se ordenan por temas y no se repiten durante la sesión. Al quitar contenidos se reduce el tiempo. '+(activeFormat==='exam1'?'Para preparar la recuperación, marca Ángulos y distancias; se usará una estructura similar a las recuperaciones.':'La recuperación incluye ángulos y distancias.'):activeFormat==='class50'?'Cada modelo combina parte de los contenidos marcados y reserva tiempo para revisar. Las preguntas se eligen <b>al azar y sin repetición mientras siga abierta esta pestaña</b>. Al agotar un banco se avisa.':activeFormat==='follow1'&&followModel==='original'?'Se conserva la selección y la estructura del generador actual.':'Cada nuevo simulacro elige una combinación del estilo de los exámenes de referencia. La puntuación se ajusta a los apartados incluidos hasta sumar <b>10 puntos</b>.';
  if(activeFormat==='follow1'&&followModel==='original'){
   selected={...savedLegacy.selected};legacyDraw();
   if(savedLegacy.exam){document.getElementById('exam').innerHTML=savedLegacy.exam;document.getElementById('solution-body').innerHTML=savedLegacy.solution;actual={...savedLegacy.actual};document.getElementById('coverage-side').innerHTML=savedLegacy.side;document.getElementById('summary-count').textContent=savedLegacy.count;document.getElementById('summary-time').textContent=savedLegacy.time;document.getElementById('status').textContent=savedLegacy.status;document.getElementById('solutions').hidden=true;document.getElementById('toggle-sols').textContent='Ver soluciones';}
@@ -453,9 +454,10 @@ function switchFormat(id){
 }
 document.getElementById('generate').onclick=createPaper;
 document.getElementById('newExam').onclick=createPaper;
-document.getElementById('all').onclick=()=>{if(activeFormat==='follow1'&&followModel==='original'){sections.forEach(s=>selected[s.id]=true);legacyDraw();createPaper();}else{const state=currentMemory();state.forced={};typesFor().forEach(t=>state.chosen[t]=true);drawTopics();createPaper();}};
+document.getElementById('all').onclick=()=>{if(activeFormat==='follow1'&&followModel==='original'){sections.forEach(s=>selected[s.id]=true);legacyDraw();createPaper();}else{const state=currentMemory();state.forced={};const allTypes=typesFor();allTypes.forEach(t=>state.chosen[t]=true);if(allTypes.includes('angleDistance')){state.chosen.angleDistance=true;state.forced.angleDistance=true;}drawTopics();createPaper();}};
 document.getElementById('none').onclick=()=>{if(activeFormat==='follow1'&&followModel==='original'){sections.forEach(s=>selected[s.id]=false);legacyDraw();createPaper();}else{const state=currentMemory();state.forced={};typesFor().forEach(t=>state.chosen[t]=false);drawTopics();createPaper();}};
 document.getElementById('toggle-sols').onclick=function(){const box=document.getElementById('solutions');box.hidden=!box.hidden;this.textContent=box.hidden?'Ver soluciones':'Ocultar soluciones';if(!box.hidden){mathTypeset();box.scrollIntoView({behavior:'smooth',block:'start'});}};
 document.getElementById('print').onclick=()=>window.print();
 drawFormat();
+
 
